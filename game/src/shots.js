@@ -7,6 +7,9 @@
 
 import { createWorld, cycleOf, dayOf } from './world.js';
 import { DAY_LEN } from './config.js';
+import { createGardenBed } from './garden.js';
+import { createBoar } from './boar.js';
+import { mulberry32 } from './random.js';
 
 function placePlayer(world, x, y, facing) {
   world.player.x = x;
@@ -20,14 +23,34 @@ function addWolf(world, x, y, hp) {
   world.wolves.push({ x, y, hp: hp || 30, biteCd: 0, howled: true, flashT: 0, seed: 1.7 });
 }
 
+function addBoar(world, x, y, hp, state) {
+  const b = createBoar(x, y, 1.7);
+  b.hp = hp || 45;
+  b.state = state || 'graze';
+  b.dir = Math.atan2(world.player.y - y, world.player.x - x);
+  world.boars.push(b);
+  return b;
+}
+
 function stageBase(world, opts) {
-  // A campfire and a lean-to sit near the player in every shot: the game
-  // is shown gathered AND built, not just started.
+  // A campfire and a lean-to sit near the player in every shot, and now
+  // a garden bed too: the game is shown gathered AND built AND grown,
+  // not just started.
   world.fires.push({ x: opts.px + 120, y: opts.py + 60, fuel: 120, fuelT: 0, lit: true });
   world.shelters.push({ x: opts.px - 130, y: opts.py + 70 });
   world.torches.push({ x: opts.px + 60, y: opts.py - 90 });
+  const ripe = createGardenBed(opts.px + 210, opts.py + 110);
+  ripe.planted = true;
+  ripe.growth = 95;
+  ripe.stage = 3;
+  world.gardens.push(ripe);
+  const sprout = createGardenBed(opts.px - 240, opts.py - 90);
+  sprout.planted = true;
+  sprout.growth = 45;
+  sprout.stage = 1;
+  world.gardens.push(sprout);
   world.inv = { wood: 12, stone: 6, berry: 8, mushroom: 4, meat: 2, cooked: 1 };
-  world.stats = { chopped: 3, gathered: 21, built: 3, kills: 1, cooked: 1, slept: 1 };
+  world.stats = { chopped: 3, gathered: 21, built: 4, kills: 1, cooked: 1, slept: 1, harvested: 1, boars: 0 };
 }
 
 export function buildShot(name, seed) {
@@ -43,28 +66,49 @@ export function buildShot(name, seed) {
       world.stats.kills * 100 +
       world.stats.gathered * 5 +
       world.stats.built * 50 +
-      world.stats.cooked * 20;
+      world.stats.cooked * 20 +
+      world.stats.harvested * 30;
   };
 
-  if (name === 'title') {
-    // Dusk over the clearing: fire lit, shelter up, one wolf at the treeline.
-    world.time = 72;
-    world.phase = 'title';
-    placePlayer(world, px, py, -Math.PI / 2);
+  if (name === 'cover') {
+    // Dusk, day 2: the cover is the game itself, not a title card. The
+    // player lands an axe blow on a charging boar beside the ripe garden
+    // bed, the campfire burns, the lean-to stands, and a wolf watches
+    // from the treeline as night closes in.
+    world.time = 74;
+    placePlayer(world, px, py, 0.35);
     stageBase(world, { px, py });
-    addWolf(world, px + 430, py - 180, 30);
-    world.player.hp = 100;
-    world.player.hunger = 92;
-    world.player.warmth = 88;
+    world.player.swingT = 0.14;
+    world.player.hp = 88;
+    world.player.hunger = 76;
+    world.player.warmth = 80;
+    world.player.axe = 'stone';
+    world.inv = { wood: 14, stone: 5, berry: 6, mushroom: 5, meat: 3, cooked: 2 };
+    world.stats = { chopped: 4, gathered: 26, built: 4, kills: 2, cooked: 2, slept: 1, harvested: 2, boars: 1 };
+    const boar = addBoar(world, px + 70, py + 26, 23, 'charge');
+    boar.flashT = 0.18;
+    addWolf(world, px + 300, py - 130, 30);
+    world.spikes.push({ x: px + 180, y: py - 120, hp: 40 });
+    world.trees.push({ x: px - 280, y: py + 150, hp: 2, shakeT: 0, sway: 0, size: 1.1 });
+    world.bushes.push({ x: px - 190, y: py - 130, amount: 3, regrowT: 0, sway: 0 });
+    world.particles.push(
+      { x: px + 70, y: py + 26, vx: 90, vy: -50, t: 0.05, life: 0.5, color: '#ff5a4a', size: 3 },
+      { x: px + 70, y: py + 26, vx: -70, vy: -70, t: 0.05, life: 0.5, color: '#ff5a4a', size: 3 },
+      { x: px + 70, y: py + 26, vx: 30, vy: -90, t: 0.05, life: 0.5, color: '#ffd23e', size: 3 },
+    );
+    world.floaters.push({ x: px + 70, y: py - 2, text: '-22', color: '#ff8a7a', t: 0.1, life: 1.1 });
+    world.message = 'Dusk — feed the fire, harvest the garden.';
+    world.messageT = 2.0;
     stageScore();
     return world;
   }
 
   if (name === 'day') {
-    // Midday: the player mid-swing at a pine, a wolf watching from the
-    // treeline, berries and a rock in frame, fire and shelter behind.
+    // Midday: the player harvests the ripe garden bed (+3 berries) while
+    // a boar grazes nearby, a pine falls to the axe, and the fire and
+    // shelter stand behind — gathering, growing and hunting in one frame.
     world.time = 32;
-    placePlayer(world, px, py, 0.6);
+    placePlayer(world, px, py, 0.5);
     stageBase(world, { px, py });
     world.player.swingT = 0.14;
     world.player.hp = 100;
@@ -74,21 +118,29 @@ export function buildShot(name, seed) {
     world.trees.push({ x: px + 62, y: py + 34, hp: 2, shakeT: 0.2, sway: 0, size: 1.1 });
     world.bushes.push({ x: px - 190, y: py - 120, amount: 3, regrowT: 0, sway: 0 });
     world.rocks.push({ x: px + 260, y: py + 150, hp: 3, shakeT: 0, size: 1.1, rot: 0.4 });
-    addWolf(world, px + 470, py - 220, 30);
+    addBoar(world, px - 160, py + 150, 45, 'graze');
+    addWolf(world, px + 300, py - 140, 30);
     world.particles.push(
       { x: px + 62, y: py + 10, vx: 60, vy: -40, t: 0.1, life: 0.6, color: '#7fae5a', size: 3 },
       { x: px + 62, y: py + 16, vx: -50, vy: -60, t: 0.1, life: 0.6, color: '#7fae5a', size: 3 },
       { x: px + 62, y: py + 4, vx: 20, vy: -80, t: 0.1, life: 0.6, color: '#c9a86a', size: 3 },
+      { x: px + 210, y: py + 104, vx: 40, vy: -60, t: 0.1, life: 0.6, color: '#d43d5c', size: 3 },
+      { x: px + 210, y: py + 104, vx: -40, vy: -50, t: 0.1, life: 0.6, color: '#d43d5c', size: 3 },
     );
-    world.floaters.push({ x: px + 62, y: py - 10, text: '+2 wood', color: '#c9a86a', t: 0.2, life: 1.1 });
+    world.floaters.push(
+      { x: px + 62, y: py - 10, text: '+2 wood', color: '#c9a86a', t: 0.2, life: 1.1 },
+      { x: px + 210, y: py + 84, text: '+3 berries', color: '#d43d5c', t: 0.2, life: 1.1 },
+    );
     stageScore();
     return world;
   }
 
   if (name === 'night') {
-    // Deep night, day 3: the fire is the island of light, the shelter
-    // behind it, two wolves closing in with glowing eyes.
+    // Deep night, day 3, in the rain: the fire is the island of light,
+    // the shelter behind it, two wolves closing in with glowing eyes,
+    // and the garden beds drinking the rain in the firelight.
     world.time = 2 * DAY_LEN + 100;
+    world.rain = true;
     placePlayer(world, px, py, 2.4);
     stageBase(world, { px, py });
     world.player.hp = 78;
@@ -99,17 +151,18 @@ export function buildShot(name, seed) {
     world.inv.stone = 3;
     world.inv.cooked = 2;
     addWolf(world, px + 210, py - 90, 30);
-    addWolf(world, px - 260, py - 150, 26);
+    addWolf(world, px - 220, py - 120, 26);
     world.spikes.push({ x: px - 90, y: py - 130, hp: 32 });
+    const srng = mulberry32(7);
     for (let i = 0; i < 10; i++) {
       world.particles.push({
-        x: px + 120 + (Math.random() - 0.5) * 40, y: py + 54,
-        vx: (Math.random() - 0.5) * 12, vy: -40 - Math.random() * 30,
-        t: Math.random() * 0.5, life: 0.9, color: '#ffd23e', size: 2.5,
+        x: px + 120 + (srng() - 0.5) * 40, y: py + 54,
+        vx: (srng() - 0.5) * 12, vy: -40 - srng() * 30,
+        t: srng() * 0.5, life: 0.9, color: '#ffd23e', size: 2.5,
       });
       world.particles.push({
-        x: px + (Math.random() - 0.5) * 700, y: py + (Math.random() - 0.5) * 450,
-        vx: 0, vy: -8, t: Math.random(), life: 2.5, color: '#d8f79a', size: 2.5,
+        x: px + (srng() - 0.5) * 700, y: py + (srng() - 0.5) * 450,
+        vx: 0, vy: -8, t: srng(), life: 2.5, color: '#d8f79a', size: 2.5,
       });
     }
     world.message = 'Night falls. Something howls in the dark…';
@@ -119,8 +172,9 @@ export function buildShot(name, seed) {
   }
 
   if (name === 'fight') {
-    // Day 4, dusk edge: the player lands an axe blow on a wolf beside the
-    // shelter while a second wolf circles; spikes and fire in frame.
+    // Day 4, dusk edge: the player lands an axe blow on a charging boar
+    // beside the shelter while a wolf circles; spikes, fire and the ripe
+    // garden bed all in frame.
     world.time = 3 * DAY_LEN + 74;
     placePlayer(world, px, py, 0.35);
     stageBase(world, { px, py });
@@ -130,11 +184,12 @@ export function buildShot(name, seed) {
     world.player.warmth = 82;
     world.player.axe = 'stone';
     world.inv = { wood: 14, stone: 5, berry: 6, mushroom: 5, meat: 3, cooked: 2 };
-    world.spikes.push({ x: px + 170, y: py + 130, hp: 40 });
-    world.spikes.push({ x: px + 210, y: py + 90, hp: 26 });
-    addWolf(world, px + 66, py + 22, 8);
-    world.wolves[0].flashT = 0.18;
-    addWolf(world, px - 300, py - 170, 30);
+    world.stats = { chopped: 5, gathered: 31, built: 5, kills: 3, cooked: 2, slept: 2, harvested: 2, boars: 1 };
+    world.spikes.push({ x: px + 290, y: py + 30, hp: 40 });
+    world.spikes.push({ x: px + 310, y: py + 80, hp: 26 });
+    const boar = addBoar(world, px + 66, py + 22, 23, 'charge');
+    boar.flashT = 0.18;
+    addWolf(world, px - 270, py + 150, 30);
     world.particles.push(
       { x: px + 66, y: py + 22, vx: 90, vy: -50, t: 0.05, life: 0.5, color: '#ff5a4a', size: 3 },
       { x: px + 66, y: py + 22, vx: -70, vy: -70, t: 0.05, life: 0.5, color: '#ff5a4a', size: 3 },
@@ -150,5 +205,5 @@ export function buildShot(name, seed) {
   return world;
 }
 
-export const SHOT_NAMES = ['title', 'day', 'night', 'fight'];
+export const SHOT_NAMES = ['cover', 'day', 'night', 'fight'];
 export { cycleOf };

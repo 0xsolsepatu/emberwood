@@ -8,8 +8,11 @@ An original top-down survival game for make.fun's `best-survival-game-20261130-2
 bounty. Wren the forager wakes in a forest clearing with an axe, a lantern
 and five nights to survive. Gather wood, stone and food by day; build a
 campfire before dark — wolves hunt at night, and a fire left unfed burns
-out. Sleep in a lean-to to skip a night, cook the meat you hunt, and spend
-your scarce stone on a campfire now or a stone axe that pays for itself later.
+out. Plant a garden bed with a berry and harvest three back; mind the
+boars that graze by day and charge when cornered; rain soaks the wood,
+so fires burn twice as fast while gardens grow twice as fast. Sleep in
+a lean-to to skip a night, cook the meat you hunt, and spend your scarce
+stone on a campfire now or a stone axe that pays for itself later.
 
 ## Play
 
@@ -18,9 +21,9 @@ http://localhost:8080). No network, no build step, no libraries.
 
 - **WASD / arrows** — move (the axe follows your mouse)
 - **Click / Space** — chop, gather, fight
-- **E** — use: stoke a fire with wood, cook meat at a fire, sleep in a lean-to at night
+- **E** — use: plant or harvest a garden bed, stoke a fire with wood, cook meat at a fire, sleep in a lean-to at night
 - **Q** — eat the best food you carry
-- **1–4** — pick a build (campfire / lean-to / spike wall / torch), click to place
+- **1–5** — pick a build (campfire / lean-to / spike wall / torch / garden bed), click to place
 - **C** — craft a stone axe (3 stone)
 - **P** — pause, **M** — mute, **R** — restart
 
@@ -43,6 +46,10 @@ no audio files.
 - `game/src/input.js` — keyboard and mouse input
 - `game/src/world.js` — world gen, day/night, gather/build/craft, wolf AI,
   hunger, warmth, health
+- `game/src/garden.js` — garden beds: planting, growth stages, harvest
+- `game/src/boar.js` — boars: daytime graze, warning and charge
+- `game/src/weather.js` — rain: what it does to fires, gardens and wolves,
+  and how it is drawn
 - `game/src/render.js` — all canvas art (procedural, no image files) + HUD
 - `game/src/shots.js` — deterministic screenshot scenes (`?shot=…&seed=…`)
 - `game/src/main.js` — frame loop, screen transitions, wiring
@@ -52,9 +59,10 @@ no audio files.
 ## Determinism
 
 The simulation advances in fixed 1/60 s steps from a seeded RNG; no wall
-clock is read inside it. `?shot=title|day|night|fight&seed=N` renders one
-fixed frame synchronously, so the same seed always gives the same frame.
-`main.ts` is deterministic: same files in, same bytes out.
+clock is read inside it. `?shot=cover|day|night|fight&seed=N` renders one
+fixed frame synchronously — staged shots use a closer camera (zoom 1.6)
+so the scene reads at contact-sheet size — so the same seed always gives
+the same frame. `main.ts` is deterministic: same files in, same bytes out.
 
 ## Checks
 

@@ -19,7 +19,7 @@ export function createInput(canvas) {
     ArrowLeft: 'left', KeyA: 'left',
     ArrowRight: 'right', KeyD: 'right',
     Space: 'action', KeyE: 'interact', KeyQ: 'eat',
-    Digit1: 'build1', Digit2: 'build2', Digit3: 'build3', Digit4: 'build4',
+    Digit1: 'build1', Digit2: 'build2', Digit3: 'build3', Digit4: 'build4', Digit5: 'build5',
     KeyC: 'craft', KeyF: 'torch', KeyP: 'pause', KeyM: 'mute',
     KeyR: 'restart', Enter: 'confirm',
   };

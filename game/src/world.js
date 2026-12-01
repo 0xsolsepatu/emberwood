@@ -11,6 +11,9 @@ import {
   WOLF_BITE_CD, FOOD, BUILDS, STONE_AXE_COST,
 } from './config.js';
 import { mulberry32, range, intRange, pick, clamp, dist2, angleTo } from './random.js';
+import { createGardenBed, updateGardens, nearestGarden, plantGarden, harvestGarden, gardenIsRipe } from './garden.js';
+import { spawnBoars, updateBoars } from './boar.js';
+import { fireBurnSeconds, gardenGrowthRate, wolfSpeedFactor } from './weather.js';
 
 export function cycleOf(time) {
   return time % DAY_LEN;
@@ -48,8 +51,8 @@ export function createWorld(seed) {
     },
     inv: { wood: 0, stone: 0, berry: 0, mushroom: 0, meat: 0, cooked: 0 },
     trees: [], rocks: [], bushes: [], mushrooms: [],
-    fires: [], shelters: [], spikes: [], torches: [],
-    wolves: [], particles: [], floaters: [],
+    fires: [], shelters: [], spikes: [], torches: [], gardens: [],
+    wolves: [], boars: [], particles: [], floaters: [],
     grass: [], flowers: [], leaves: [],
     pond: { x: WORLD_W * 0.22, y: WORLD_H * 0.24, rx: 190, ry: 120 },
     buildSel: 0,
@@ -58,7 +61,7 @@ export function createWorld(seed) {
     message: '', messageT: 0,
     rain: false, rainSeed: 0,
     spawnedNight: 0, // which night's wolves have spawned
-    stats: { chopped: 0, gathered: 0, built: 0, kills: 0, cooked: 0, slept: 0 },
+    stats: { chopped: 0, gathered: 0, built: 0, kills: 0, cooked: 0, slept: 0, harvested: 0, boars: 0 },
     score: 0,
     crackleT: 0,
     deathCause: '',
@@ -223,7 +226,7 @@ function updateWolves(world, dt, audio) {
     }
     if (blocked) continue;
     if (d > 26) {
-      const sp = WOLF_SPEED * (d > 500 ? 1.15 : 1);
+      const sp = WOLF_SPEED * wolfSpeedFactor(world.rain) * (d > 500 ? 1.15 : 1);
       w.x += ((p.x - w.x) / d) * sp * dt;
       w.y += ((p.y - w.y) / d) * sp * dt;
     } else if (w.biteCd <= 0) {
@@ -264,6 +267,37 @@ function swingHit(world, audio) {
       }
       return;
     }
+  }
+  // Boars second: same swing, a heavier animal, two meat for the kill.
+  for (const b of world.boars) {
+    const d = Math.sqrt(dist2(b.x, b.y, hitX, hitY));
+    if (d < SWING_RANGE + 22) {
+      const dmg = p.axe === 'stone' ? 22 : 15;
+      b.hp -= dmg;
+      b.flashT = 0.18;
+      const a = angleTo(p.x, p.y, b.x, b.y);
+      b.x += Math.cos(a) * 18;
+      b.y += Math.sin(a) * 18;
+      addParticles(world, b.x, b.y, 12, '#ff5a4a', 150, 0.5, 3);
+      addFloater(world, b.x, b.y - 26, '-' + dmg, '#ff8a7a');
+      if (b.hp <= 0) {
+        world.inv.meat += 2;
+        world.stats.kills += 1;
+        world.stats.boars += 1;
+        addFloater(world, b.x, b.y - 40, '+2 raw meat', '#f5edd6');
+        if (audio) audio.wolfDie();
+      }
+      return;
+    }
+  }
+  // A ripe garden bed beside the player is harvested by the swing.
+  const ripe = nearestGarden(world.gardens, p.x, p.y, REACH);
+  if (ripe && gardenIsRipe(ripe)) {
+    harvestGarden(world, ripe);
+    addFloater(world, ripe.x, ripe.y - 26, '+3 berries', '#d43d5c');
+    addParticles(world, ripe.x, ripe.y - 10, 8, '#d43d5c', 100, 0.6, 3);
+    if (audio) audio.pickup();
+    return;
   }
   const target = nearestGatherable(world);
   if (!target) return;
@@ -357,6 +391,7 @@ function tryBuild(world, audio) {
   if (world.buildSel === 2) world.shelters.push({ x: bx, y: by });
   if (world.buildSel === 3) world.spikes.push({ x: bx, y: by, hp: 40 });
   if (world.buildSel === 4) world.torches.push({ x: bx, y: by });
+  if (world.buildSel === 5) world.gardens.push(createGardenBed(bx, by));
   addParticles(world, bx, by - 10, 14, '#ffd23e', 120, 0.7, 3);
   say(world, 'Built a ' + def.name.toLowerCase() + '!');
   if (audio) audio.build();
@@ -364,7 +399,31 @@ function tryBuild(world, audio) {
 
 function interact(world, audio) {
   const p = world.player;
-  // Feeding a fire comes first: standing by a fire with wood, E stokes it.
+  // A garden bed beside the player answers E first: harvest it ripe,
+  // or plant a berry in an empty bed.
+  const garden = nearestGarden(world.gardens, p.x, p.y, 90);
+  if (garden) {
+    if (gardenIsRipe(garden)) {
+      harvestGarden(world, garden);
+      addFloater(world, garden.x, garden.y - 26, '+3 berries', '#d43d5c');
+      say(world, 'Harvested the garden bed (+3 berries). Plant another?');
+      if (audio) audio.pickup();
+      return;
+    }
+    if (!garden.planted) {
+      if (plantGarden(world, garden)) {
+        say(world, 'Planted a berry. Rain grows it fast — harvest in a while.');
+        if (audio) audio.pickup();
+      } else {
+        say(world, 'A garden bed needs a berry to plant (pick some first).');
+        if (audio) audio.denied();
+      }
+      return;
+    }
+    say(world, 'The garden is still growing — come back when the berries show.');
+    return;
+  }
+  // Feeding a fire comes next: standing by a fire with wood, E stokes it.
   const fire = nearestFire(world, 90);
   if (fire && world.inv.wood > 0) {
     world.inv.wood -= 1;
@@ -466,7 +525,8 @@ export function stepWorld(world, input, audio, dt) {
   world.time += dt;
   const cyc = cycleOf(world.time);
 
-  // Dawn breaks: new day, maybe rain, maybe a win.
+  // Dawn breaks: new day, maybe rain, maybe a win — and from day 2 the
+  // boars come out to graze.
   if (prevCycle > cyc) {
     const day = dayOf(world.time);
     if (day > NIGHTS_TO_WIN) {
@@ -475,12 +535,14 @@ export function stepWorld(world, input, audio, dt) {
       return;
     }
     world.rain = Math.random() < 0.25;
+    spawnBoars(world);
     if (audio) audio.dawn();
-    say(world, 'Day ' + day + ' dawns. ' + (world.rain ? 'Rain today.' : 'Clear skies.'));
+    say(world, 'Day ' + day + ' dawns. ' + (world.rain ? 'Rain today — fires burn fast, gardens grow fast.' : 'Clear skies.'));
   }
-  // Night falls: the wolves come out.
+  // Night falls: the wolves come out, and the boars leave.
   if (prevCycle < DUSK_END && cyc >= DUSK_END && world.spawnedNight < dayOf(world.time)) {
     spawnWolves(world);
+    world.boars = [];
     say(world, 'Night falls. Something howls in the dark…');
   }
 
@@ -529,7 +591,7 @@ export function stepWorld(world, input, audio, dt) {
   if (input.hit('eat')) eatBest(world, audio);
 
   // Build selection.
-  for (let i = 1; i <= 4; i++) {
+  for (let i = 1; i <= 5; i++) {
     if (input.hit('build' + i)) {
       world.buildSel = world.buildSel === i ? 0 : i;
       if (world.buildSel > 0) say(world, BUILDS[world.buildSel].name + ': ' + BUILDS[world.buildSel].hint);
@@ -581,11 +643,12 @@ export function stepWorld(world, input, audio, dt) {
     return;
   }
 
-  // Fires burn fuel: 1 wood per 30 s at night, per 60 s by day.
+  // Fires burn fuel: 1 wood per 30 s at night, per 60 s by day — and
+  // twice as fast in the rain.
   for (const f of world.fires) {
     if (!f.lit) continue;
     f.fuelT += dt;
-    const burn = night ? 30 : 60;
+    const burn = fireBurnSeconds(world.rain, night);
     if (f.fuelT >= burn) {
       f.fuelT = 0;
       f.fuel -= 1;
@@ -619,6 +682,8 @@ export function stepWorld(world, input, audio, dt) {
   for (const r of world.rocks) if (r.shakeT > 0) r.shakeT -= dt;
 
   updateWolves(world, dt, audio);
+  updateBoars(world, dt, (dmg) => hurtPlayer(world, dmg, 'Gored by a boar in the daylight.'));
+  updateGardens(world.gardens, dt, gardenGrowthRate(world.rain));
 
   // Ambient particles: leaves by day, fireflies by night, rain when wet.
   if (Math.random() < dt * (night ? 2 : 5)) {
@@ -664,7 +729,8 @@ export function stepWorld(world, input, audio, dt) {
     world.stats.kills * 100 +
     world.stats.gathered * 5 +
     world.stats.built * 50 +
-    world.stats.cooked * 20;
+    world.stats.cooked * 20 +
+    world.stats.harvested * 30;
 }
 
 export function scoreOf(world) {

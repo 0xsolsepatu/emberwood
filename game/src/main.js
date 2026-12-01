@@ -37,13 +37,16 @@ function saveBest() {
   }
 }
 
-// A staged screenshot: one fixed frame, no loop, no timers.
+// A staged screenshot: one fixed frame, no loop, no timers. Staged shots
+// use a closer camera (zoom 1.6) so the character, the fire, the garden
+// and the threat all read at contact-sheet size; the render code, the
+// world and the HUD are the same as live play.
 if (shotName) {
   world = buildShot(shotName, seed);
   if (world.phase === 'title') renderTitle(ctx, world);
   else if (world.phase === 'dead') renderEnd(ctx, world, false);
   else if (world.phase === 'won') renderEnd(ctx, world, true);
-  else renderWorld(ctx, world);
+  else renderWorld(ctx, world, { zoom: 1.6 });
   document.title = 'Emberwood — shot ' + shotName;
   window.__emberWorld = world;
 } else {

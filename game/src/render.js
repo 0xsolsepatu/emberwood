@@ -6,6 +6,7 @@
 import { VIEW_W, VIEW_H, DAY_LEN, DAWN_END, DAY_END, DUSK_END, BUILDS, PALETTE, NIGHTS_TO_WIN } from './config.js';
 import { darknessAt, cycleOf, dayOf, isNight } from './world.js';
 import { clamp, lerp } from './random.js';
+import { drawRain } from './weather.js';
 
 function rr(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -163,25 +164,25 @@ function drawFire(ctx, x, y, fuel, time, lit) {
     return;
   }
   const flick = 1 + Math.sin(time * 9 + x) * 0.12 + Math.sin(time * 23) * 0.06;
-  const h = 34 * flick;
+  const h = 42 * flick;
   ctx.beginPath();
-  ctx.moveTo(x - 12, y);
-  ctx.quadraticCurveTo(x - 14, y - h * 0.7, x, y - h);
-  ctx.quadraticCurveTo(x + 14, y - h * 0.7, x + 12, y);
+  ctx.moveTo(x - 15, y);
+  ctx.quadraticCurveTo(x - 17, y - h * 0.7, x, y - h);
+  ctx.quadraticCurveTo(x + 17, y - h * 0.7, x + 15, y);
   ctx.closePath();
   ctx.fillStyle = PALETTE.fireEdge;
   ctx.fill();
   ctx.beginPath();
-  ctx.moveTo(x - 8, y);
-  ctx.quadraticCurveTo(x - 9, y - h * 0.5, x, y - h * 0.68);
-  ctx.quadraticCurveTo(x + 9, y - h * 0.5, x + 8, y);
+  ctx.moveTo(x - 10, y);
+  ctx.quadraticCurveTo(x - 11, y - h * 0.5, x, y - h * 0.68);
+  ctx.quadraticCurveTo(x + 11, y - h * 0.5, x + 10, y);
   ctx.closePath();
   ctx.fillStyle = PALETTE.fireMid;
   ctx.fill();
   ctx.beginPath();
-  ctx.moveTo(x - 4, y);
-  ctx.quadraticCurveTo(x - 5, y - h * 0.35, x, y - h * 0.45);
-  ctx.quadraticCurveTo(x + 5, y - h * 0.35, x + 4, y);
+  ctx.moveTo(x - 5, y);
+  ctx.quadraticCurveTo(x - 6, y - h * 0.35, x, y - h * 0.45);
+  ctx.quadraticCurveTo(x + 6, y - h * 0.35, x + 5, y);
   ctx.closePath();
   ctx.fillStyle = PALETTE.fireCore;
   ctx.fill();
@@ -237,6 +238,165 @@ function drawSpikes(ctx, x, y) {
     ctx.fillStyle = '#c9a86a';
     ctx.fill();
     outline(ctx);
+  }
+  ctx.restore();
+}
+
+function drawGarden(ctx, x, y, garden, time) {
+  ctx.save();
+  ctx.translate(x, y);
+  // Tilled soil bed, darker than the grass around it.
+  ctx.fillStyle = '#6b4a2f';
+  rr(ctx, -36, -14, 72, 28, 7);
+  ctx.fill();
+  outline(ctx);
+  // Furrows down the bed.
+  ctx.strokeStyle = 'rgba(40, 26, 14, 0.65)';
+  ctx.lineWidth = 2;
+  for (let i = -1; i <= 1; i++) {
+    ctx.beginPath();
+    ctx.moveTo(-30, i * 8);
+    ctx.lineTo(30, i * 8);
+    ctx.stroke();
+  }
+  if (!garden.planted) {
+    // Empty bed: a few pale seed dots, waiting for a berry.
+    ctx.fillStyle = 'rgba(245, 237, 214, 0.55)';
+    for (let i = 0; i < 5; i++) {
+      ctx.beginPath();
+      ctx.arc(-24 + i * 12, -6 + (i % 2) * 10, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+  const stage = garden.stage;
+  const sway = Math.sin(time * 1.4 + x) * 1.5;
+  ctx.strokeStyle = '#3f7038';
+  ctx.lineWidth = 2;
+  if (stage === 0) {
+    // Fresh shoots: three tiny green spikes.
+    for (let i = -1; i <= 1; i++) {
+      ctx.beginPath();
+      ctx.moveTo(i * 16, 4);
+      ctx.lineTo(i * 16 + sway, -8);
+      ctx.stroke();
+    }
+  } else if (stage === 1) {
+    // Leaves opening: small green fans.
+    for (let i = -1; i <= 1; i++) {
+      ctx.fillStyle = '#5d8a4a';
+      ctx.beginPath();
+      ctx.arc(i * 16 + sway, -4, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    // A full bush: three leafy crowns, berries when ripe.
+    for (let i = -1; i <= 1; i++) {
+      ctx.fillStyle = '#3f7038';
+      ctx.beginPath();
+      ctx.arc(i * 16 + sway, -8, 11, 0, Math.PI * 2);
+      ctx.fill();
+      outline(ctx);
+    }
+    if (stage >= 3) {
+      // Ripe: bright berries the player can spot at a glance.
+      ctx.fillStyle = '#d43d5c';
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * 20, -8 + Math.sin(a) * 8, 3.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(255, 210, 62, 0.8)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, -6, 40, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function drawBoar(ctx, x, y, boar, time) {
+  const facing = boar.dir;
+  const charging = boar.state === 'charge';
+  const bob = Math.sin(time * 7 + boar.seed) * 1.5;
+  ctx.save();
+  ctx.translate(x, y + bob * 0.5);
+  // Shadow.
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+  ctx.beginPath();
+  ctx.ellipse(0, 16, 24, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Legs, trotting when it charges.
+  ctx.strokeStyle = '#5a3a22';
+  ctx.lineWidth = 4;
+  const legSwing = charging ? Math.sin(time * 18) * 5 : 0;
+  for (let i = -1; i <= 1; i += 2) {
+    ctx.beginPath();
+    ctx.moveTo(i * 14, 6);
+    ctx.lineTo(i * 14 + legSwing, 16);
+    ctx.stroke();
+  }
+  // Body: a big brown barrel, darker than a wolf and twice as wide.
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 27, 15, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#7a5230';
+  ctx.fill();
+  outline(ctx);
+  // Bristled back: a dark ridge of spikes along the spine.
+  ctx.fillStyle = '#4a3018';
+  for (let i = -2; i <= 2; i++) {
+    ctx.beginPath();
+    ctx.moveTo(i * 9 - 4, -10);
+    ctx.lineTo(i * 9, -20);
+    ctx.lineTo(i * 9 + 4, -10);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Head, turned toward facing.
+  const hx = Math.cos(facing) * 26;
+  const hy = Math.sin(facing) * 4 - 4;
+  ctx.beginPath();
+  ctx.ellipse(hx, hy, 12, 9, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#6b4526';
+  ctx.fill();
+  outline(ctx);
+  // Snout.
+  ctx.beginPath();
+  ctx.ellipse(hx + Math.cos(facing) * 11, hy + Math.sin(facing) * 5 + 2, 6, 4, facing, 0, Math.PI * 2);
+  ctx.fillStyle = '#8a6b4a';
+  ctx.fill();
+  // Tusks: two white points, the thing that tells it from a wolf.
+  ctx.fillStyle = '#f5edd6';
+  for (let i = -1; i <= 1; i += 2) {
+    ctx.beginPath();
+    ctx.moveTo(hx + Math.cos(facing) * 12 - i * 3, hy + 4);
+    ctx.lineTo(hx + Math.cos(facing) * 16 - i * 3, hy - 4);
+    ctx.lineTo(hx + Math.cos(facing) * 12 - i * 3, hy - 1);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Eye: amber while grazing, red while charging.
+  ctx.fillStyle = charging ? '#ff3b30' : '#ffb347';
+  ctx.beginPath();
+  ctx.arc(hx + Math.cos(facing) * 3, hy - 3, 2.6, 0, Math.PI * 2);
+  ctx.fill();
+  // A hit keeps the boar brown and adds a red damage ring.
+  if (boar.flashT > 0) {
+    ctx.strokeStyle = '#ff3b30';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, -2, 36, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  // Warning beat: a bold "!" above its head before it charges.
+  if (boar.state === 'warn') {
+    ctx.fillStyle = '#ffd23e';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('!', 0, -30);
   }
   ctx.restore();
 }
@@ -468,7 +628,7 @@ function drawGround(ctx, world, camX, camY, time) {
   void day;
 }
 
-function drawNight(ctx, world, time) {
+function drawNight(ctx, world, time, zoom) {
   const dark = darknessAt(world.time);
   if (dark <= 0.02) return;
   ctx.fillStyle = `rgba(8, 12, 40, ${0.62 * dark})`;
@@ -476,20 +636,21 @@ function drawNight(ctx, world, time) {
   // Light pools, additive, so fires and torches cut the dark.
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
+  const z = zoom || 1;
   const lights = [];
   for (const f of world.fires) if (f.lit) lights.push({ x: f.x, y: f.y, r: 230 });
   for (const t of world.torches) lights.push({ x: t.x, y: t.y, r: 130 });
   lights.push({ x: world.player.x, y: world.player.y, r: 120 });
   const cam = world.camera;
   for (const L of lights) {
-    const sx = L.x - cam.x + VIEW_W / 2;
-    const sy = L.y - cam.y + VIEW_H / 2;
-    const grad = ctx.createRadialGradient(sx, sy, 10, sx, sy, L.r);
+    const sx = (L.x - cam.x) * z + VIEW_W / 2;
+    const sy = (L.y - cam.y) * z + VIEW_H / 2;
+    const grad = ctx.createRadialGradient(sx, sy, 10, sx, sy, L.r * z);
     grad.addColorStop(0, 'rgba(255, 190, 90, 0.5)');
     grad.addColorStop(1, 'rgba(255, 190, 90, 0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.arc(sx, sy, L.r, 0, Math.PI * 2);
+    ctx.arc(sx, sy, L.r * z, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
@@ -613,7 +774,12 @@ function drawHUD(ctx, world) {
   ctx.fill();
   ctx.fillStyle = PALETTE.textDim;
   ctx.font = '12px sans-serif';
-  ctx.fillText(isNight(world.time) ? 'NIGHT — wolves hunt' : (cyc < DAWN_END ? 'DAWN' : cyc < DAY_END ? 'DAY — gather & build' : 'DUSK — get to your fire'), VIEW_W / 2, 106);
+  const phaseLabel = isNight(world.time) ? 'NIGHT — wolves hunt'
+    : world.rain ? 'RAIN — fires burn fast, gardens grow fast'
+    : cyc < DAWN_END ? 'DAWN'
+    : cyc < DAY_END ? 'DAY — gather, build & hunt boar'
+    : 'DUSK — get to your fire';
+  ctx.fillText(phaseLabel, VIEW_W / 2, 106);
 
   // Top-right: score + objective.
   ctx.fillStyle = PALETTE.hudPanel;
@@ -668,7 +834,7 @@ function drawHUD(ctx, world) {
     ctx.fillStyle = PALETTE.textDim;
     ctx.font = '13px sans-serif';
     ctx.fillText(def.hint, 24, VIEW_H - 44);
-    ctx.fillText('Click to place · 1-4 to switch · right-click to cancel', 24, VIEW_H - 24);
+    ctx.fillText('Click to place · 1-5 to switch · right-click to cancel', 24, VIEW_H - 24);
   } else {
     ctx.fillStyle = 'rgba(12, 18, 14, 0.6)';
     rr(ctx, 12, VIEW_H - 52, 330, 40, 10);
@@ -676,7 +842,7 @@ function drawHUD(ctx, world) {
     ctx.fillStyle = PALETTE.textDim;
     ctx.font = '13px sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText('1 Campfire · 2 Lean-to · 3 Spikes · 4 Torch · C stone axe · Q eat · E use', 24, VIEW_H - 27);
+    ctx.fillText('1 Fire · 2 Lean-to · 3 Spikes · 4 Torch · 5 Garden · C axe · Q eat · E use', 24, VIEW_H - 27);
   }
 
   // Message toast.
@@ -725,16 +891,23 @@ function drawParticles(ctx, world) {
   ctx.restore();
 }
 
-export function renderWorld(ctx, world) {
+// opts.zoom pulls the camera closer for staged screenshots: the same
+// render code, the same world, just a tighter frame so the character,
+// the fire, the garden and the threat all read at contact-sheet size.
+// Live play always runs at zoom 1.
+export function renderWorld(ctx, world, opts) {
+  const zoom = (opts && opts.zoom) || 1;
   const time = world.time;
   const cam = world.camera;
   const shakeX = world.shake > 0 ? (Math.random() - 0.5) * world.shake : 0;
   const shakeY = world.shake > 0 ? (Math.random() - 0.5) * world.shake : 0;
-  const camX = cam.x - VIEW_W / 2 + shakeX;
-  const camY = cam.y - VIEW_H / 2 + shakeY;
+  const camX = cam.x - VIEW_W / (2 * zoom) + shakeX;
+  const camY = cam.y - VIEW_H / (2 * zoom) + shakeY;
 
   ctx.save();
-  ctx.translate(-camX, -camY);
+  ctx.translate(VIEW_W / 2, VIEW_H / 2);
+  ctx.scale(zoom, zoom);
+  ctx.translate(-cam.x - shakeX, -cam.y - shakeY);
   drawGround(ctx, world, camX, camY, time);
   // World edge: a ring of dark pines hems the clearing in.
   ctx.fillStyle = '#1d3a24';
@@ -759,8 +932,12 @@ export function renderWorld(ctx, world) {
   for (const s of world.spikes) drawables.push({ y: s.y, f: () => drawSpikes(ctx, s.x, s.y) });
   for (const t of world.torches) drawables.push({ y: t.y, f: () => drawTorch(ctx, t.x, t.y, time) });
   for (const f of world.fires) drawables.push({ y: f.y, f: () => drawFire(ctx, f.x, f.y, f.fuel, time, f.lit) });
+  for (const g of world.gardens) drawables.push({ y: g.y, f: () => drawGarden(ctx, g.x, g.y, g, time) });
   for (const w of world.wolves) {
     drawables.push({ y: w.y, f: () => drawWolf(ctx, w.x, w.y, Math.atan2(world.player.y - w.y, world.player.x - w.x), w.flashT, time, w.seed) });
+  }
+  for (const b of world.boars) {
+    drawables.push({ y: b.y, f: () => drawBoar(ctx, b.x, b.y, b, time) });
   }
   drawables.push({ y: world.player.y, f: () => drawPlayer(ctx, world.player, time) });
   drawables.sort((a, b) => a.y - b.y);
@@ -787,7 +964,8 @@ export function renderWorld(ctx, world) {
   drawFloaters(ctx, world);
   ctx.restore();
 
-  drawNight(ctx, world, time);
+  drawNight(ctx, world, time, zoom);
+  if (world.rain) drawRain(ctx, VIEW_W, VIEW_H, time);
   if (world.phase === 'play' || world.phase === 'dead' || world.phase === 'won') drawHUD(ctx, world);
 }
 
@@ -807,11 +985,13 @@ export function renderTitle(ctx, world) {
   ctx.fillStyle = PALETTE.textDim;
   const lines = [
     'Gather wood, stone and food by day. Build a campfire before dark.',
-    'Wolves hunt at night — feed the fire, or sleep in a lean-to till dawn.',
+    'Plant a garden bed with a berry — rain grows it, harvest gives three.',
+    'Boars graze by day and charge when cornered; wolves hunt at night.',
+    'Rain soaks the wood: fires burn fast, gardens grow fast.',
     'Survive 5 nights. The forest is listening.',
     '',
     'WASD / arrows — move      Click / Space — chop, gather, fight',
-    'E — use, cook, stoke fire      Q — eat      1-4 — build      C — stone axe',
+    'E — use, cook, plant, stoke fire      Q — eat      1-5 — build      C — stone axe',
     'P — pause      M — mute      R — restart',
   ];
   lines.forEach((L, i) => ctx.fillText(L, VIEW_W / 2, 330 + i * 28));
@@ -844,6 +1024,7 @@ export function renderEnd(ctx, world, won) {
   const lines = [
     'Days survived: ' + (dayOf(world.time) - (won ? 1 : 0)) + '      Score: ' + world.score,
     'Wolves slain: ' + s.kills + '      Trees felled: ' + s.chopped + '      Built: ' + s.built + '      Meals cooked: ' + s.cooked,
+    'Gardens harvested: ' + s.harvested + '      Boars slain: ' + s.boars + '      Nights slept: ' + s.slept,
   ];
   lines.forEach((L, i) => ctx.fillText(L, VIEW_W / 2, 360 + i * 32));
   ctx.fillStyle = '#ffd23e';

@@ -62,6 +62,10 @@ export const BUILDS = [
     key: '4', name: 'Torch', cost: { wood: 2, stone: 0 },
     hint: 'A small standing light. Warmth nearby.',
   },
+  {
+    key: '5', name: 'Garden bed', cost: { wood: 4, stone: 0 },
+    hint: 'Press E beside it with a berry to plant; rain grows it fast.',
+  },
 ];
 export const STONE_AXE_COST = { wood: 0, stone: 3 };
 
