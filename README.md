@@ -1,0 +1,66 @@
+# Emberwood — Survive the Long Night
+
+[![make.fun · best-survival-game-20261130-2200](https://make.fun/badge/best-survival-game-20261130-2200.svg)](https://make.fun/bounty/best-survival-game-20261130-2200?utm_source=github&utm_medium=readme&utm_campaign=best-survival-game-20261130-2200)
+[![rank](https://make.fun/badge/best-survival-game-20261130-2200/0xsolsepatu/emberwood/rank.svg)](https://make.fun/bounty/best-survival-game-20261130-2200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-survival-game-20261130-2200)
+[![reward](https://make.fun/badge/best-survival-game-20261130-2200/0xsolsepatu/emberwood/reward.svg)](https://make.fun/bounty/best-survival-game-20261130-2200?utm_source=github&utm_medium=readme&utm_campaign=best-survival-game-20261130-2200)
+
+An original top-down survival game for make.fun's `best-survival-game-20261130-2200`
+bounty. Wren the forager wakes in a forest clearing with an axe, a lantern
+and five nights to survive. Gather wood, stone and food by day; build a
+campfire before dark — wolves hunt at night, and a fire left unfed burns
+out. Sleep in a lean-to to skip a night, cook the meat you hunt, and spend
+your scarce stone on a campfire now or a stone axe that pays for itself later.
+
+## Play
+
+Open `game/index.html` in a desktop browser (or `node serve.ts` and visit
+http://localhost:8080). No network, no build step, no libraries.
+
+- **WASD / arrows** — move (the axe follows your mouse)
+- **Click / Space** — chop, gather, fight
+- **E** — use: stoke a fire with wood, cook meat at a fire, sleep in a lean-to at night
+- **Q** — eat the best food you carry
+- **1–4** — pick a build (campfire / lean-to / spike wall / torch), click to place
+- **C** — craft a stone axe (3 stone)
+- **P** — pause, **M** — mute, **R** — restart
+
+HUD: hearts (health), hunger and warmth bars, day counter with a sun/moon
+dial, and a six-slot inventory. A day is 120 s; survive 5 nights to win.
+Hunger drains, cold bites away from light, and health creeps back near a
+lit fire.
+
+Sound is synthesised with WebAudio (chops, pickups, howls, fire crackle) —
+no audio files.
+
+## Layout
+
+- `main.ts` — hand-in program (Node 22): copies `game/` and `screenshots/`
+  to `/output` and writes `dossier.json` via `vendor/makefun-game.ts`
+- `game/index.html`, `game/style.css` — page shell
+- `game/src/config.js` — constants, palette, recipes, build menu
+- `game/src/random.js` — seeded RNG (mulberry32)
+- `game/src/audio.js` — synthesised sound effects
+- `game/src/input.js` — keyboard and mouse input
+- `game/src/world.js` — world gen, day/night, gather/build/craft, wolf AI,
+  hunger, warmth, health
+- `game/src/render.js` — all canvas art (procedural, no image files) + HUD
+- `game/src/shots.js` — deterministic screenshot scenes (`?shot=…&seed=…`)
+- `game/src/main.js` — frame loop, screen transitions, wiring
+- `vendor/makefun-game.ts` — kit library, unchanged
+- `screenshots/` — 4 real renders of the game's own code (1280×720)
+
+## Determinism
+
+The simulation advances in fixed 1/60 s steps from a seeded RNG; no wall
+clock is read inside it. `?shot=title|day|night|fight&seed=N` renders one
+fixed frame synchronously, so the same seed always gives the same frame.
+`main.ts` is deterministic: same files in, same bytes out.
+
+## Checks
+
+```sh
+mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts   # build the hand-in
+node cli/makefun.mjs check                              # kit check (from the kit dir)
+```
+
+MIT licensed.
