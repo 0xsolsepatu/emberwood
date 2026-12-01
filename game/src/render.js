@@ -7,6 +7,7 @@ import { VIEW_W, VIEW_H, DAY_LEN, DAWN_END, DAY_END, DUSK_END, BUILDS, PALETTE, 
 import { darknessAt, cycleOf, dayOf, isNight } from './world.js';
 import { clamp, lerp } from './random.js';
 import { drawRain } from './weather.js';
+import { fishJumpHeight } from './fishing.js';
 
 function rr(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -487,6 +488,89 @@ function drawWolf(ctx, x, y, facing, flashT, time, seed) {
   ctx.restore();
 }
 
+function drawRabbit(ctx, x, y, rabbit, time) {
+  const hopping = rabbit.state !== 'hide' && Math.sin(time * 9 + rabbit.seed) > 0;
+  const bob = hopping ? -3 : 0;
+  ctx.save();
+  ctx.translate(x, y + bob);
+  // Shadow.
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+  ctx.beginPath();
+  ctx.ellipse(0, 8, 11, 3, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Body: a small grey-brown crouch, half a wolf's size.
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 12, 8, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#9a8a76';
+  ctx.fill();
+  outline(ctx);
+  // Head and long ears: the silhouette that says rabbit at a glance.
+  const dir = Math.cos(rabbit.dir) >= 0 ? 1 : -1;
+  ctx.beginPath();
+  ctx.arc(dir * 10, -6, 6, 0, Math.PI * 2);
+  ctx.fillStyle = '#9a8a76';
+  ctx.fill();
+  outline(ctx);
+  ctx.fillStyle = '#8a7a66';
+  ctx.beginPath();
+  ctx.ellipse(dir * 8 - 2, -18, 2.5, 8, -0.2 * dir, 0, Math.PI * 2);
+  ctx.ellipse(dir * 12 - 1, -18, 2.5, 8, 0.15 * dir, 0, Math.PI * 2);
+  ctx.fill();
+  // Eye.
+  ctx.fillStyle = '#1d1a16';
+  ctx.beginPath();
+  ctx.arc(dir * 13, -7, 1.8, 0, Math.PI * 2);
+  ctx.fill();
+  // White tail: the flash that reads at contact-sheet size.
+  ctx.fillStyle = '#f5edd6';
+  ctx.beginPath();
+  ctx.arc(-dir * 12, -2, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+// Fish in the pond: slow darts under the surface, and every few
+// seconds one arcs out of the water with a white splash ring — the
+// pond reads as alive even before anyone fishes it.
+function drawPondFish(ctx, world, time) {
+  const pond = world.pond;
+  for (const f of world.pondFish) {
+    const fx = pond.x + Math.cos(f.angle + time * 0.08) * pond.rx * 0.45;
+    const fy = pond.y + Math.sin(f.angle + time * 0.08) * pond.ry * 0.45;
+    const jump = fishJumpHeight(f, time);
+    if (jump > 0) {
+      // Mid-jump: a pale fish arcs out of the water over a white
+      // splash ring — big and bright enough to read at thumbnail size.
+      ctx.strokeStyle = 'rgba(245, 237, 214, 0.9)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(fx, fy, 18 + jump * 0.25, 6, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.save();
+      ctx.translate(fx, fy - jump);
+      ctx.rotate(-0.5);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 14, 5, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#d8ecf2';
+      ctx.fill();
+      outline(ctx);
+      ctx.restore();
+    } else {
+      ctx.save();
+      ctx.translate(fx, fy);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 9, 3.5, Math.sin(time * 0.5 + f.seed), 0, Math.PI * 2);
+      ctx.fillStyle = '#2e5f6e';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(0, 1, 6, 2, Math.sin(time * 0.5 + f.seed), 0, Math.PI * 2);
+      ctx.fillStyle = '#7fb8c9';
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+}
+
 function drawPlayer(ctx, p, time) {
   const bob = p.moving ? Math.sin(p.walkT * 12) * 2 : Math.sin(time * 2) * 1;
   ctx.save();
@@ -606,6 +690,7 @@ function drawGround(ctx, world, camX, camY, time) {
     ctx.lineTo(rx + Math.sin(time + i) * 3, ry - 16);
     ctx.stroke();
   }
+  drawPondFish(ctx, world, time);
   // Grass tufts and flowers, drawn only near the camera.
   for (const g of world.grass) {
     if (g.x < camX - 60 || g.x > camX + VIEW_W + 60 || g.y < camY - 60 || g.y > camY + VIEW_H + 60) continue;
@@ -707,6 +792,36 @@ function drawItemIcon(ctx, kind, x, y) {
     ctx.beginPath();
     ctx.arc(9, -4, 3, 0, Math.PI * 2);
     ctx.fill();
+  } else if (kind === 'fish') {
+    ctx.fillStyle = '#7fb8c9';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 9, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-8, 0);
+    ctx.lineTo(-13, -5);
+    ctx.lineTo(-13, 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#1d1a16';
+    ctx.beginPath();
+    ctx.arc(5, -1, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (kind === 'cookedFish') {
+    ctx.fillStyle = '#a85a30';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 9, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-8, 0);
+    ctx.lineTo(-13, -5);
+    ctx.lineTo(-13, 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#ffd23e';
+    ctx.beginPath();
+    ctx.arc(5, -1, 2, 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.restore();
 }
@@ -777,7 +892,7 @@ function drawHUD(ctx, world) {
   const phaseLabel = isNight(world.time) ? 'NIGHT — wolves hunt'
     : world.rain ? 'RAIN — fires burn fast, gardens grow fast'
     : cyc < DAWN_END ? 'DAWN'
-    : cyc < DAY_END ? 'DAY — gather, build & hunt boar'
+    : cyc < DAY_END ? 'DAY — gather, fish & hunt'
     : 'DUSK — get to your fire';
   ctx.fillText(phaseLabel, VIEW_W / 2, 106);
 
@@ -798,7 +913,8 @@ function drawHUD(ctx, world) {
   // Bottom-centre hotbar: the small inventory.
   const items = [
     ['wood', inv.wood], ['stone', inv.stone], ['berry', inv.berry],
-    ['mushroom', inv.mushroom], ['meat', inv.meat], ['cooked', inv.cooked],
+    ['mushroom', inv.mushroom], ['meat', inv.meat], ['fish', inv.fish],
+    ['cooked', inv.cooked], ['cookedFish', inv.cookedFish],
   ];
   const slotW = 62;
   const barW = items.length * slotW + 10;
@@ -939,6 +1055,9 @@ export function renderWorld(ctx, world, opts) {
   for (const b of world.boars) {
     drawables.push({ y: b.y, f: () => drawBoar(ctx, b.x, b.y, b, time) });
   }
+  for (const r of world.rabbits) {
+    drawables.push({ y: r.y, f: () => drawRabbit(ctx, r.x, r.y, r, time) });
+  }
   drawables.push({ y: world.player.y, f: () => drawPlayer(ctx, world.player, time) });
   drawables.sort((a, b) => a.y - b.y);
   for (const d of drawables) d.f();
@@ -957,6 +1076,41 @@ export function renderWorld(ctx, world, opts) {
     ctx.arc(gx, gy, 26, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  // Fishing line: from the player's hands to the bobber, with a gold
+  // "!" and splash rings while a fish is biting.
+  const cast = world.fishing.cast;
+  if (cast) {
+    const p = world.player;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(245, 237, 214, 0.85)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y - 10);
+    ctx.lineTo(cast.x, cast.y);
+    ctx.stroke();
+    const bobY = cast.y + Math.sin(time * 4) * 2 - (cast.state === 'biting' ? 4 : 0);
+    ctx.fillStyle = '#e8384f';
+    ctx.beginPath();
+    ctx.arc(cast.x, bobY - 3, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f5edd6';
+    ctx.beginPath();
+    ctx.arc(cast.x, bobY + 2, 5, Math.PI * 0.15, Math.PI * 0.85);
+    ctx.fill();
+    if (cast.state === 'biting') {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cast.x, cast.y, 12 + Math.sin(time * 10) * 3, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#ffd23e';
+      ctx.font = 'bold 26px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('!', cast.x, cast.y - 18);
+    }
     ctx.restore();
   }
 
@@ -986,7 +1140,8 @@ export function renderTitle(ctx, world) {
   const lines = [
     'Gather wood, stone and food by day. Build a campfire before dark.',
     'Plant a garden bed with a berry — rain grows it, harvest gives three.',
-    'Boars graze by day and charge when cornered; wolves hunt at night.',
+    'Fish the pond: E casts a line, reel in (E) when the bobber dips.',
+    'Rabbits hop the clearing by day; boars charge, wolves hunt at night.',
     'Rain soaks the wood: fires burn fast, gardens grow fast.',
     'Survive 5 nights. The forest is listening.',
     '',
@@ -1025,6 +1180,7 @@ export function renderEnd(ctx, world, won) {
     'Days survived: ' + (dayOf(world.time) - (won ? 1 : 0)) + '      Score: ' + world.score,
     'Wolves slain: ' + s.kills + '      Trees felled: ' + s.chopped + '      Built: ' + s.built + '      Meals cooked: ' + s.cooked,
     'Gardens harvested: ' + s.harvested + '      Boars slain: ' + s.boars + '      Nights slept: ' + s.slept,
+    'Fish caught: ' + s.fished + '      Rabbits hunted: ' + s.rabbits,
   ];
   lines.forEach((L, i) => ctx.fillText(L, VIEW_W / 2, 360 + i * 32));
   ctx.fillStyle = '#ffd23e';

@@ -21,16 +21,18 @@ http://localhost:8080). No network, no build step, no libraries.
 
 - **WASD / arrows** — move (the axe follows your mouse)
 - **Click / Space** — chop, gather, fight
-- **E** — use: plant or harvest a garden bed, stoke a fire with wood, cook meat at a fire, sleep in a lean-to at night
+- **E** — use: fish the pond (cast, reel in on the bite), plant or harvest a garden bed, stoke a fire with wood, cook meat or fish at a fire, sleep in a lean-to at night
 - **Q** — eat the best food you carry
 - **1–5** — pick a build (campfire / lean-to / spike wall / torch / garden bed), click to place
 - **C** — craft a stone axe (3 stone)
 - **P** — pause, **M** — mute, **R** — restart
 
 HUD: hearts (health), hunger and warmth bars, day counter with a sun/moon
-dial, and a six-slot inventory. A day is 120 s; survive 5 nights to win.
+dial, and an eight-slot inventory (wood, stone, berries, mushrooms, meat,
+fish, cooked meat, cooked fish). A day is 120 s; survive 5 nights to win.
 Hunger drains, cold bites away from light, and health creeps back near a
-lit fire.
+lit fire. Fish swim the pond and jump; rabbits hop the clearing by day and
+bolt when you get close — one axe swing is one meal.
 
 Sound is synthesised with WebAudio (chops, pickups, howls, fire crackle) —
 no audio files.
@@ -48,6 +50,8 @@ no audio files.
   hunger, warmth, health
 - `game/src/garden.js` — garden beds: planting, growth stages, harvest
 - `game/src/boar.js` — boars: daytime graze, warning and charge
+- `game/src/fishing.js` — pond fish, casting, bites, reeling in
+- `game/src/rabbit.js` — rabbits: hopping, fleeing, hiding at night
 - `game/src/weather.js` — rain: what it does to fires, gardens and wolves,
   and how it is drawn
 - `game/src/render.js` — all canvas art (procedural, no image files) + HUD

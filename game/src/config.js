@@ -39,6 +39,8 @@ export const FOOD = {
   mushroom: { hunger: 10, hp: 0, label: 'Mushroom' },
   rawMeat: { hunger: 12, hp: -3, label: 'Raw meat' },
   cookedMeat: { hunger: 45, hp: 6, label: 'Cooked meat' },
+  rawFish: { hunger: 12, hp: 0, label: 'Raw fish' },
+  cookedFish: { hunger: 35, hp: 4, label: 'Cooked fish' },
 };
 
 // What each build costs, what key picks it, and what it does. Wood is the

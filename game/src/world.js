@@ -13,6 +13,8 @@ import {
 import { mulberry32, range, intRange, pick, clamp, dist2, angleTo } from './random.js';
 import { createGardenBed, updateGardens, nearestGarden, plantGarden, harvestGarden, gardenIsRipe } from './garden.js';
 import { spawnBoars, updateBoars } from './boar.js';
+import { createPondFish, castFishingLine, updateFishing, reelFishingLine, pondEdgeDistance } from './fishing.js';
+import { spawnRabbits, updateRabbits } from './rabbit.js';
 import { fireBurnSeconds, gardenGrowthRate, wolfSpeedFactor } from './weather.js';
 
 export function cycleOf(time) {
@@ -49,10 +51,12 @@ export function createWorld(seed) {
       facing: -Math.PI / 2, swingT: 0, swingCd: 0, invulnT: 0,
       axe: 'wood', moving: false, walkT: 0,
     },
-    inv: { wood: 0, stone: 0, berry: 0, mushroom: 0, meat: 0, cooked: 0 },
+    inv: { wood: 0, stone: 0, berry: 0, mushroom: 0, meat: 0, cooked: 0, fish: 0, cookedFish: 0 },
     trees: [], rocks: [], bushes: [], mushrooms: [],
     fires: [], shelters: [], spikes: [], torches: [], gardens: [],
-    wolves: [], boars: [], particles: [], floaters: [],
+    wolves: [], boars: [], rabbits: [], pondFish: [],
+    fishing: { cast: null },
+    particles: [], floaters: [],
     grass: [], flowers: [], leaves: [],
     pond: { x: WORLD_W * 0.22, y: WORLD_H * 0.24, rx: 190, ry: 120 },
     buildSel: 0,
@@ -61,7 +65,7 @@ export function createWorld(seed) {
     message: '', messageT: 0,
     rain: false, rainSeed: 0,
     spawnedNight: 0, // which night's wolves have spawned
-    stats: { chopped: 0, gathered: 0, built: 0, kills: 0, cooked: 0, slept: 0, harvested: 0, boars: 0 },
+    stats: { chopped: 0, gathered: 0, built: 0, kills: 0, cooked: 0, slept: 0, harvested: 0, boars: 0, fished: 0, rabbits: 0 },
     score: 0,
     crackleT: 0,
     deathCause: '',
@@ -107,6 +111,10 @@ export function createWorld(seed) {
   for (let i = 0; i < 40; i++) {
     world.flowers.push({ x: range(rng, 30, WORLD_W - 30), y: range(rng, 30, WORLD_H - 30), c: pick(rng, ['#e8e36a', '#d97bb5', '#f2f2f2', '#e89a5a']) });
   }
+  // The pond is stocked from the start, and the first rabbits are
+  // already hopping: day 1 has a hunt before the boars arrive.
+  world.pondFish = createPondFish(world.pond, 4, 1);
+  spawnRabbits(world);
   return world;
 }
 
@@ -290,6 +298,24 @@ function swingHit(world, audio) {
       return;
     }
   }
+  // Rabbits third: one swing, one meal — the early hunt.
+  for (const r of world.rabbits) {
+    const d = Math.sqrt(dist2(r.x, r.y, hitX, hitY));
+    if (d < SWING_RANGE + 12) {
+      const dmg = p.axe === 'stone' ? 22 : 15;
+      r.hp -= dmg;
+      addParticles(world, r.x, r.y, 8, '#9a8a76', 120, 0.5, 3);
+      addFloater(world, r.x, r.y - 20, '-' + dmg, '#ff8a7a');
+      if (r.hp <= 0) {
+        world.inv.meat += 1;
+        world.stats.kills += 1;
+        world.stats.rabbits += 1;
+        addFloater(world, r.x, r.y - 34, '+1 raw meat', '#f5edd6');
+        if (audio) audio.wolfDie();
+      }
+      return;
+    }
+  }
   // A ripe garden bed beside the player is harvested by the swing.
   const ripe = nearestGarden(world.gardens, p.x, p.y, REACH);
   if (ripe && gardenIsRipe(ripe)) {
@@ -351,12 +377,17 @@ function swingHit(world, audio) {
 
 function eatBest(world, audio) {
   const p = world.player;
-  const order = ['cooked', 'berry', 'mushroom', 'meat'];
-  const keys = { cooked: 'cooked', berry: 'berry', mushroom: 'mushroom', meat: 'meat' };
-  for (const k of order) {
-    if (world.inv[keys[k]] > 0) {
-      world.inv[keys[k]] -= 1;
-      const f = FOOD[k === 'meat' ? 'rawMeat' : k === 'cooked' ? 'cookedMeat' : k];
+  // Best meal first: cooked, then raw, fish after meat — a raw fish
+  // never beats a cooked meal, but it always beats starving.
+  const order = [
+    ['cooked', 'cookedMeat'], ['cookedFish', 'cookedFish'],
+    ['berry', 'berry'], ['mushroom', 'mushroom'],
+    ['meat', 'rawMeat'], ['fish', 'rawFish'],
+  ];
+  for (const [invKey, foodKey] of order) {
+    if (world.inv[invKey] > 0) {
+      world.inv[invKey] -= 1;
+      const f = FOOD[foodKey];
       p.hunger = clamp(p.hunger + f.hunger, 0, 100);
       p.hp = clamp(p.hp + f.hp, 0, 100);
       addFloater(world, p.x, p.y - 30, '+' + f.hunger + ' hunger', '#f2b705');
@@ -365,7 +396,7 @@ function eatBest(world, audio) {
       return true;
     }
   }
-  say(world, 'Nothing to eat — pick berries or hunt a wolf.');
+  say(world, 'Nothing to eat — pick berries, fish the pond or hunt.');
   if (audio) audio.denied();
   return false;
 }
@@ -423,6 +454,33 @@ function interact(world, audio) {
     say(world, 'The garden is still growing — come back when the berries show.');
     return;
   }
+  // Fishing answers E at the pond's edge: cast a line, reel a bite in,
+  // or reel in too soon. A line already in the water answers E too,
+  // even a step away from the pond.
+  const nearPond = pondEdgeDistance(world.pond, p.x, p.y) < 120;
+  if (nearPond || world.fishing.cast) {
+    if (!world.fishing.cast) {
+      if (castFishingLine(world)) {
+        say(world, 'Line cast — watch the bobber, reel in (E) when it dips.');
+        if (audio) audio.pickup();
+      } else {
+        say(world, 'Too far from the pond to fish — stand at its edge.');
+        if (audio) audio.denied();
+      }
+      return;
+    }
+    const bobber = world.fishing.cast;
+    const result = reelFishingLine(world);
+    if (result === 'caught') {
+      addFloater(world, bobber.x, bobber.y - 26, '+1 raw fish', '#7fb8c9');
+      say(world, 'Caught a raw fish! Cook it at a campfire.');
+      if (audio) audio.pickup();
+    } else {
+      say(world, 'Reeled in too soon — the fish never bit.');
+      if (audio) audio.denied();
+    }
+    return;
+  }
   // Feeding a fire comes next: standing by a fire with wood, E stokes it.
   const fire = nearestFire(world, 90);
   if (fire && world.inv.wood > 0) {
@@ -455,13 +513,22 @@ function interact(world, audio) {
     say(world, 'The lean-to is for sleeping — come back at night.');
     return;
   }
-  // Cooking raw meat at a lit fire.
-  if (fire && world.inv.meat > 0) {
-    world.inv.meat -= 1;
-    world.inv.cooked += 1;
-    world.stats.cooked += 1;
-    addFloater(world, fire.x, fire.y - 30, '+1 cooked meat', '#ff9a5a');
-    say(world, 'Cooked meat over the fire (+45 hunger when eaten).');
+  // Cooking at a lit fire: raw meat first, then raw fish — a cooked
+  // fish is worth more than a raw one, and the fire is already lit.
+  if (fire && (world.inv.meat > 0 || world.inv.fish > 0)) {
+    if (world.inv.meat > 0) {
+      world.inv.meat -= 1;
+      world.inv.cooked += 1;
+      world.stats.cooked += 1;
+      addFloater(world, fire.x, fire.y - 30, '+1 cooked meat', '#ff9a5a');
+      say(world, 'Cooked meat over the fire (+45 hunger when eaten).');
+    } else {
+      world.inv.fish -= 1;
+      world.inv.cookedFish += 1;
+      world.stats.cooked += 1;
+      addFloater(world, fire.x, fire.y - 30, '+1 cooked fish', '#7fb8c9');
+      say(world, 'Cooked fish over the fire (+35 hunger when eaten).');
+    }
     if (audio) audio.cook();
     return;
   }
@@ -536,6 +603,7 @@ export function stepWorld(world, input, audio, dt) {
     }
     world.rain = Math.random() < 0.25;
     spawnBoars(world);
+    spawnRabbits(world);
     if (audio) audio.dawn();
     say(world, 'Day ' + day + ' dawns. ' + (world.rain ? 'Rain today — fires burn fast, gardens grow fast.' : 'Clear skies.'));
   }
@@ -683,6 +751,10 @@ export function stepWorld(world, input, audio, dt) {
 
   updateWolves(world, dt, audio);
   updateBoars(world, dt, (dmg) => hurtPlayer(world, dmg, 'Gored by a boar in the daylight.'));
+  updateRabbits(world, dt, night);
+  if (updateFishing(world, dt) === 'missed') {
+    say(world, 'Too slow — the fish got away.');
+  }
   updateGardens(world.gardens, dt, gardenGrowthRate(world.rain));
 
   // Ambient particles: leaves by day, fireflies by night, rain when wet.
@@ -723,14 +795,15 @@ export function stepWorld(world, input, audio, dt) {
   world.camera.x += (tx - world.camera.x) * Math.min(1, dt * 6);
   world.camera.y += (ty - world.camera.y) * Math.min(1, dt * 6);
 
-  // Score: days matter most, then kills, gathering and building.
+  // Score: days matter most, then kills, gathering, fishing and building.
   world.score =
     (dayOf(world.time) - 1) * 1000 +
     world.stats.kills * 100 +
     world.stats.gathered * 5 +
     world.stats.built * 50 +
     world.stats.cooked * 20 +
-    world.stats.harvested * 30;
+    world.stats.harvested * 30 +
+    world.stats.fished * 20;
 }
 
 export function scoreOf(world) {

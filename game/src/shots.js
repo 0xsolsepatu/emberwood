@@ -9,6 +9,8 @@ import { createWorld, cycleOf, dayOf } from './world.js';
 import { DAY_LEN } from './config.js';
 import { createGardenBed } from './garden.js';
 import { createBoar } from './boar.js';
+import { createRabbit } from './rabbit.js';
+import { createPondFish } from './fishing.js';
 import { mulberry32 } from './random.js';
 
 function placePlayer(world, x, y, facing) {
@@ -23,6 +25,13 @@ function addWolf(world, x, y, hp) {
   world.wolves.push({ x, y, hp: hp || 30, biteCd: 0, howled: true, flashT: 0, seed: 1.7 });
 }
 
+function addRabbit(world, x, y, state, dir) {
+  const r = createRabbit(x, y, 2.5);
+  r.state = state || 'flee';
+  r.dir = dir === undefined ? Math.atan2(y - world.player.y, x - world.player.x) : dir;
+  world.rabbits.push(r);
+  return r;
+}
 function addBoar(world, x, y, hp, state) {
   const b = createBoar(x, y, 1.7);
   b.hp = hp || 45;
@@ -49,12 +58,16 @@ function stageBase(world, opts) {
   sprout.growth = 45;
   sprout.stage = 1;
   world.gardens.push(sprout);
-  world.inv = { wood: 12, stone: 6, berry: 8, mushroom: 4, meat: 2, cooked: 1 };
-  world.stats = { chopped: 3, gathered: 21, built: 4, kills: 1, cooked: 1, slept: 1, harvested: 1, boars: 0 };
+  world.inv = { wood: 12, stone: 6, berry: 8, mushroom: 4, meat: 2, cooked: 1, fish: 2, cookedFish: 1 };
+  world.stats = { chopped: 3, gathered: 21, built: 4, kills: 1, cooked: 1, slept: 1, harvested: 1, boars: 0, fished: 1, rabbits: 1 };
 }
 
 export function buildShot(name, seed) {
   const world = createWorld(seed || 1);
+  // Staged shots place their own rabbits: the live spawn lands at
+  // random spots, which would put a rabbit somewhere different in
+  // every screenshot run.
+  world.rabbits = [];
   const px = 1300;
   const py = 950;
   world.phase = 'play';
@@ -67,7 +80,8 @@ export function buildShot(name, seed) {
       world.stats.gathered * 5 +
       world.stats.built * 50 +
       world.stats.cooked * 20 +
-      world.stats.harvested * 30;
+      world.stats.harvested * 30 +
+      world.stats.fished * 20;
   };
 
   if (name === 'cover') {
@@ -83,11 +97,12 @@ export function buildShot(name, seed) {
     world.player.hunger = 76;
     world.player.warmth = 80;
     world.player.axe = 'stone';
-    world.inv = { wood: 14, stone: 5, berry: 6, mushroom: 5, meat: 3, cooked: 2 };
-    world.stats = { chopped: 4, gathered: 26, built: 4, kills: 2, cooked: 2, slept: 1, harvested: 2, boars: 1 };
+    world.inv = { wood: 14, stone: 5, berry: 6, mushroom: 5, meat: 3, cooked: 2, fish: 2, cookedFish: 1 };
+    world.stats = { chopped: 4, gathered: 26, built: 4, kills: 2, cooked: 2, slept: 1, harvested: 2, boars: 1, fished: 2, rabbits: 1 };
     const boar = addBoar(world, px + 70, py + 26, 23, 'charge');
     boar.flashT = 0.18;
     addWolf(world, px + 300, py - 130, 30);
+    addRabbit(world, px - 260, py + 170, 'flee');
     world.spikes.push({ x: px + 180, y: py - 120, hp: 40 });
     world.trees.push({ x: px - 280, y: py + 150, hp: 2, shakeT: 0, sway: 0, size: 1.1 });
     world.bushes.push({ x: px - 190, y: py - 130, amount: 3, regrowT: 0, sway: 0 });
@@ -104,33 +119,41 @@ export function buildShot(name, seed) {
   }
 
   if (name === 'day') {
-    // Midday: the player harvests the ripe garden bed (+3 berries) while
-    // a boar grazes nearby, a pine falls to the axe, and the fire and
-    // shelter stand behind — gathering, growing and hunting in one frame.
+    // Midday at the pond: the bobber dips on a bite ("!"), a fish arcs
+    // out of the water beside it, a rabbit bolts across the clearing,
+    // and the ripe garden bed waits behind — fishing, hunting, growing
+    // and building in one frame.
     world.time = 32;
-    placePlayer(world, px, py, 0.5);
+    placePlayer(world, px, py, -0.39);
     stageBase(world, { px, py });
-    world.player.swingT = 0.14;
     world.player.hp = 100;
     world.player.hunger = 84;
     world.player.warmth = 100;
-    // A pine right in front of the axe, shaking from the hit.
-    world.trees.push({ x: px + 62, y: py + 34, hp: 2, shakeT: 0.2, sway: 0, size: 1.1 });
+    world.player.axe = 'stone';
+    world.inv.fish = 3;
+    // The pond moves into frame for this shot, stocked and mid-jump:
+    // the first fish's seed is picked so it is at the top of its arc.
+    world.pond = { x: px + 170, y: py - 70, rx: 150, ry: 95 };
+    world.pondFish = createPondFish(world.pond, 4, 1);
+    world.pondFish[0].seed = 1.59;
+    world.fishing.cast = { x: px + 56, y: py - 40, t: 4.2, biteAt: 4.0, state: 'biting' };
     world.bushes.push({ x: px - 190, y: py - 120, amount: 3, regrowT: 0, sway: 0 });
     world.rocks.push({ x: px + 260, y: py + 150, hp: 3, shakeT: 0, size: 1.1, rot: 0.4 });
     addBoar(world, px - 160, py + 150, 45, 'graze');
-    addWolf(world, px + 300, py - 140, 30);
+    addRabbit(world, px - 260, py - 40, 'flee');
+    addWolf(world, px + 300, py + 160, 30);
     world.particles.push(
-      { x: px + 62, y: py + 10, vx: 60, vy: -40, t: 0.1, life: 0.6, color: '#7fae5a', size: 3 },
-      { x: px + 62, y: py + 16, vx: -50, vy: -60, t: 0.1, life: 0.6, color: '#7fae5a', size: 3 },
-      { x: px + 62, y: py + 4, vx: 20, vy: -80, t: 0.1, life: 0.6, color: '#c9a86a', size: 3 },
       { x: px + 210, y: py + 104, vx: 40, vy: -60, t: 0.1, life: 0.6, color: '#d43d5c', size: 3 },
       { x: px + 210, y: py + 104, vx: -40, vy: -50, t: 0.1, life: 0.6, color: '#d43d5c', size: 3 },
+      { x: px + 56, y: py - 40, vx: 50, vy: -70, t: 0.05, life: 0.5, color: '#f5edd6', size: 3 },
+      { x: px + 56, y: py - 40, vx: -50, vy: -60, t: 0.05, life: 0.5, color: '#7fb8c9', size: 3 },
     );
     world.floaters.push(
-      { x: px + 62, y: py - 10, text: '+2 wood', color: '#c9a86a', t: 0.2, life: 1.1 },
       { x: px + 210, y: py + 84, text: '+3 berries', color: '#d43d5c', t: 0.2, life: 1.1 },
+      { x: px + 56, y: py - 66, text: '+1 raw fish', color: '#7fb8c9', t: 0.2, life: 1.1 },
     );
+    world.message = 'A bite! Reel it in with E…';
+    world.messageT = 2.0;
     stageScore();
     return world;
   }
@@ -152,6 +175,7 @@ export function buildShot(name, seed) {
     world.inv.cooked = 2;
     addWolf(world, px + 210, py - 90, 30);
     addWolf(world, px - 220, py - 120, 26);
+    addRabbit(world, px - 60, py + 120, 'hide');
     world.spikes.push({ x: px - 90, y: py - 130, hp: 32 });
     const srng = mulberry32(7);
     for (let i = 0; i < 10; i++) {
@@ -183,13 +207,14 @@ export function buildShot(name, seed) {
     world.player.hunger = 58;
     world.player.warmth = 82;
     world.player.axe = 'stone';
-    world.inv = { wood: 14, stone: 5, berry: 6, mushroom: 5, meat: 3, cooked: 2 };
-    world.stats = { chopped: 5, gathered: 31, built: 5, kills: 3, cooked: 2, slept: 2, harvested: 2, boars: 1 };
+    world.inv = { wood: 14, stone: 5, berry: 6, mushroom: 5, meat: 3, cooked: 2, fish: 2, cookedFish: 1 };
+    world.stats = { chopped: 5, gathered: 31, built: 5, kills: 3, cooked: 2, slept: 2, harvested: 2, boars: 1, fished: 2, rabbits: 1 };
     world.spikes.push({ x: px + 290, y: py + 30, hp: 40 });
     world.spikes.push({ x: px + 310, y: py + 80, hp: 26 });
     const boar = addBoar(world, px + 66, py + 22, 23, 'charge');
     boar.flashT = 0.18;
     addWolf(world, px - 270, py + 150, 30);
+    addRabbit(world, px + 300, py - 150, 'flee');
     world.particles.push(
       { x: px + 66, y: py + 22, vx: 90, vy: -50, t: 0.05, life: 0.5, color: '#ff5a4a', size: 3 },
       { x: px + 66, y: py + 22, vx: -70, vy: -70, t: 0.05, life: 0.5, color: '#ff5a4a', size: 3 },
